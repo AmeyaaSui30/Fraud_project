@@ -274,20 +274,9 @@ the exactly-once guarantee stops.
 
 ---
 
-## 10. Resume bullets (XYZ format)
 
-*"Accomplished X, as measured by Y, by doing Z."* Every number comes from section 6.
 
-- Stored 937 of 937 synthetic payments exactly once during a ~30 s PostgreSQL outage (0 lost,
-  0 duplicated) by pairing Kafka Streams `exactly_once_v2` with an idempotent, retrying JDBC sink.
-- Prevented double-counting of retried payments, turning 3,834 replayed decision messages into
-  1,867 rows for 1,867 IDs, via a changelog-backed dedup store plus a PostgreSQL unique key.
-- Built an explainable Scala fraud-scoring pipeline verified by 28 automated tests and 6/6
-  end-to-end UI scenarios, computing velocity and travel speed in-app with config-driven rules.
-
----
-
-## 11. Code layout
+## 10. Code layout
 
 ```
 build.sbt, project/build.properties
