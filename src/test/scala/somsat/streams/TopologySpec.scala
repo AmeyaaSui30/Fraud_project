@@ -3,7 +3,8 @@ package somsat.streams
 import io.circe.parser
 import java.nio.charset.StandardCharsets.UTF_8
 import org.apache.kafka.common.serialization.{ByteArraySerializer, StringDeserializer, StringSerializer}
-import org.apache.kafka.streams.TopologyTestDriver
+import java.nio.file.Files
+import org.apache.kafka.streams.{StreamsConfig, TopologyTestDriver}
 import org.scalatest.BeforeAndAfterEach
 import org.scalatest.funsuite.AnyFunSuite
 import scala.jdk.CollectionConverters._
@@ -13,8 +14,12 @@ import somsat.TestData._
 class TopologySpec extends AnyFunSuite with BeforeAndAfterEach {
   private var driver: TopologyTestDriver = _
 
-  override def beforeEach(): Unit =
-    driver = new TopologyTestDriver(FraudTopology.build(config, () => 42L), config.streamsProps)
+  override def beforeEach(): Unit = {
+    val props = config.streamsProps
+    // Own temp dir: the real app may be running and holding a lock on the configured one.
+    props.put(StreamsConfig.STATE_DIR_CONFIG, Files.createTempDirectory("kstreams-test").toString)
+    driver = new TopologyTestDriver(FraudTopology.build(config, () => 42L), props)
+  }
   override def afterEach(): Unit = driver.close()
 
   private def input = driver.createInputTopic(config.rawTopic, new StringSerializer, new ByteArraySerializer)

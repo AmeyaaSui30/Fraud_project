@@ -19,7 +19,8 @@ import somsat.json.Validation
 object LoadGenerator {
 
   final case class Args(events: Int = 10000, dupRate: Double = 0.05, badRate: Double = 0.02,
-                        users: Int = 500, seed: Long = 42L, fraudRate: Double = 0.03)
+                        users: Int = 500, seed: Long = 42L, fraudRate: Double = 0.03,
+                        rate: Int = 0, manifest: Option[String] = None)
 
   // Home locations for synthetic users (Indian cities, lat/lon).
   private val Cities = Vector(
@@ -55,7 +56,14 @@ object LoadGenerator {
       producer.send(new ProducerRecord(cfg.rawTopic, key, value),
         (_, e: Exception) => if (e != null) errors.incrementAndGet())
 
+    val validIds = ArrayBuffer.empty[String]
+    val t0 = System.nanoTime()
     for (i <- 0 until a.events) {
+      // --rate N: send at most N events per second (0 = as fast as possible).
+      if (a.rate > 0) {
+        val aheadNs = t0 + i * 1000000000L / a.rate - System.nanoTime()
+        if (aheadNs > 0) Thread.sleep(aheadNs / 1000000, (aheadNs % 1000000).toInt)
+      }
       val roll = rnd.nextDouble()
       if (roll < a.dupRate && sentValid.nonEmpty) {
         // A client retry: identical key and bytes as a recent payment.
@@ -66,19 +74,28 @@ object LoadGenerator {
         send(k, v); bad += 1
       } else {
         val u = rnd.nextInt(a.users)
-        val p = payment(i, s"U-$u", home(u), startTime + i * 3000L, a.fraudRate, rnd)
+        val p = payment(s"T-${a.seed}-$i", s"U-$u", home(u), startTime + i * 3000L, a.fraudRate, rnd)
         val bytes = Validation.toJson(p).noSpaces.getBytes(UTF_8)
         send(p.userId, bytes); valid += 1
+        validIds += p.transactionId
         sentValid += ((p.userId, bytes))
       }
     }
     producer.flush()
     producer.close()
-    println(s"""{"sent_total":${a.events},"valid_unique":$valid,"duplicates_injected":$dups,""" +
-      s""""bad_injected":$bad,"send_errors":${errors.get}}""")
+    val sendSeconds = (System.nanoTime() - t0) / 1e9
+    val summary = s"""{"sent_total":${a.events},"valid_unique":$valid,"duplicates_injected":$dups,""" +
+      s""""bad_injected":$bad,"send_errors":${errors.get},"send_seconds":$sendSeconds,""" +
+      s""""rate_limit":${a.rate},"seed":${a.seed}}"""
+    println(summary)
+    // The manifest tells the benchmark exactly which transaction IDs must end up in the database.
+    a.manifest.foreach { path =>
+      java.nio.file.Files.writeString(java.nio.file.Path.of(path), summary)
+      java.nio.file.Files.writeString(java.nio.file.Path.of(path + ".ids"), validIds.mkString("\n"))
+    }
   }
 
-  private def payment(i: Int, user: String, home: (Double, Double), eventTime: Long,
+  private def payment(id: String, user: String, home: (Double, Double), eventTime: Long,
                       fraudRate: Double, rnd: Random): Payment = {
     val fraud = rnd.nextDouble() < fraudRate
     // Normal: within ~5 km of home. Fraud: another city (far away => impossible travel).
@@ -90,7 +107,7 @@ object LoadGenerator {
     val amount = round2(amountD)
     val oldBal = round2(if (fraud) amountD * (1.02 + rnd.nextDouble() * 0.1) else amountD * (2 + rnd.nextDouble() * 8))
     Payment(
-      transactionId = f"T-$i%08d",
+      transactionId = id, // "T-<seed>-<n>": same seed => same IDs (a deliberate full replay)
       userId = user,
       amount = amount,
       currency = "INR",
@@ -131,6 +148,8 @@ object LoadGenerator {
     case "--users" :: v :: t      => parseArgs(t, a.copy(users = v.toInt))
     case "--seed" :: v :: t       => parseArgs(t, a.copy(seed = v.toLong))
     case "--fraud-rate" :: v :: t => parseArgs(t, a.copy(fraudRate = v.toDouble))
+    case "--rate" :: v :: t       => parseArgs(t, a.copy(rate = v.toInt))
+    case "--manifest" :: v :: t   => parseArgs(t, a.copy(manifest = Some(v)))
     case Nil                      => a
     case other                    => sys.error(s"unknown arguments: $other")
   }

@@ -20,6 +20,23 @@ services:
       KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
       KAFKA_LOG_DIRS: /tmp/kraft-combined-logs
 
+  postgres:
+    image: postgres:16
+    container_name: somsat-postgres
+    ports:
+      - "5433:5432"   # 5433 on the host: 5432 is often taken by a local Postgres
+    environment:
+      POSTGRES_DB: somsat
+      POSTGRES_USER: somsat
+      POSTGRES_PASSWORD: somsat   # local demo only
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U somsat -d somsat"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+
   kafka-ui:
     image: provectuslabs/kafka-ui:latest
     container_name: somsat-kafka-ui
@@ -31,3 +48,6 @@ services:
       DYNAMIC_CONFIG_ENABLED: "true"
     depends_on:
       - kafka
+
+volumes:
+  pgdata:
